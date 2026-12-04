@@ -1,0 +1,48 @@
+{
+  "name": "auth-service-backend",
+  "version": "1.0.0",
+  "description": "Reusable Express auth service: email + Google login, JWT refresh rotation, MariaDB",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate": "sequelize-cli db:migrate --config src/config/sequelize-config.js --models-path src/models --migrations-path src/migrations --seeders-path src/seeders",
+    "migrate:undo": "sequelize-cli db:migrate:undo --config src/config/sequelize-config.js --models-path src/models --migrations-path src/migrations --seeders-path src/seeders",
+    "seed": "sequelize-cli db:seed:all --config src/config/sequelize-config.js --models-path src/models --migrations-path src/migrations --seeders-path src/seeders",
+    "seed:plans": "sequelize-cli db:seed --seed 002-default-plans.js --config src/config/sequelize-config.js --models-path src/models --migrations-path src/migrations --seeders-path src/seeders",
+    "seed:throttle": "sequelize-cli db:seed --seed 004-default-throttle-settings.js --config src/config/sequelize-config.js --models-path src/models --migrations-path src/migrations --seeders-path src/seeders",
+    "provision:subscriptions": "node scripts/provision-subscriptions.js",
+    "expire:subscriptions": "node scripts/expire-subscriptions.js",
+    "test": "cross-env NODE_ENV=test jest --runInBand",
+    "test:watch": "cross-env NODE_ENV=test jest --runInBand --watch"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@google/genai": "^1.42.0",
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.6",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mariadb": "^3.3.1",
+    "multer": "^2.0.2",
+    "nodemailer": "^6.9.13",
+    "pdf-parse": "^2.4.5",
+    "puppeteer": "^24.37.5",
+    "sequelize": "^6.37.3",
+    "winston": "^3.13.1",
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.25.1"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "jest": "^30.5.2",
+    "sequelize-cli": "^6.6.5",
+    "supertest": "^7.3.1"
+  }
+}
