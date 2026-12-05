@@ -53,7 +53,10 @@ const makeLimiter = ({ windowMs, limit, message }) => {
 
 const authLimiter = makeLimiter({ windowMs: WINDOW_MS, limit: 30, message: 'Too many requests.' });
 const strictAuthLimiter = makeLimiter({ windowMs: WINDOW_MS, limit: 10, message: 'Too many attempts.' });
+// Refresh is an automatic browser/SSE recovery path. It needs a separate,
+// more generous bucket instead of sharing login and profile traffic.
+const refreshLimiter = makeLimiter({ windowMs: WINDOW_MS, limit: 120, message: 'Too many session refresh attempts.' });
 // Quota APIs are read/consume endpoints — keep them usable but bounded.
 const usageLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 120, message: 'Too many usage requests.' });
 
-module.exports = { authLimiter, strictAuthLimiter, usageLimiter, formatDuration, buildHandler };
+module.exports = { authLimiter, strictAuthLimiter, refreshLimiter, usageLimiter, formatDuration, buildHandler };
