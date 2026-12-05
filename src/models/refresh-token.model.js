@@ -8,6 +8,7 @@ const RefreshToken = sequelize.define('RefreshToken', {
   tokenHash: { type: DataTypes.STRING(255), allowNull: false, unique: true },
   expiresAt: { type: DataTypes.DATE, allowNull: false },
   revokedAt: { type: DataTypes.DATE, allowNull: true },
+  revokeReason: { type: DataTypes.STRING(32), allowNull: true },
   userAgent: { type: DataTypes.STRING(255), allowNull: true },
   ip: { type: DataTypes.STRING(64), allowNull: true },
 }, {
@@ -22,13 +23,21 @@ const findValidByToken = async (token) => RefreshToken.findOne({
   where: { tokenHash: sha256(token), revokedAt: null, expiresAt: { [Op.gt]: new Date() } },
 });
 
-const revokeById = (id) =>
-  RefreshToken.update({ revokedAt: new Date() }, { where: { id, revokedAt: null } });
+const findByToken = (token) => RefreshToken.findOne({ where: { tokenHash: sha256(token) } });
 
-const revokeAllForUser = (userId) =>
-  RefreshToken.update({ revokedAt: new Date() }, { where: { userId, revokedAt: null } });
+/** Atomically consume a refresh token; exactly one concurrent caller can win. */
+const consumeValidByToken = async (token) => {
+  const [count] = await RefreshToken.update(
+    { revokedAt: new Date(), revokeReason: 'rotated' },
+    { where: { tokenHash: sha256(token), revokedAt: null, expiresAt: { [Op.gt]: new Date() } } },
+  );
+  return count === 1;
+};
+
+const revokeAllForUser = (userId, reason = 'security') =>
+  RefreshToken.update({ revokedAt: new Date(), revokeReason: reason }, { where: { userId, revokedAt: null } });
 
 const deleteExpired = () =>
   RefreshToken.destroy({ where: { expiresAt: { [Op.lt]: new Date() } } });
 
-module.exports = { RefreshToken, create, findValidByToken, revokeById, revokeAllForUser, deleteExpired };
+module.exports = { RefreshToken, create, findValidByToken, findByToken, consumeValidByToken, revokeAllForUser, deleteExpired };

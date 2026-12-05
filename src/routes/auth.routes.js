@@ -3,7 +3,7 @@ const authController = require('../controllers/auth.controller');
 const oauthController = require('../controllers/oauth.controller');
 const { validate } = require('../utils/validate');
 const { requireAuth, requireActiveUser } = require('../middleware/auth');
-const { authLimiter, strictAuthLimiter } = require('../middleware/rate-limiter');
+const { authLimiter, strictAuthLimiter, refreshLimiter } = require('../middleware/rate-limiter');
 
 const buildAuthRoutes = () => {
   const router = Router();
@@ -17,7 +17,7 @@ const buildAuthRoutes = () => {
   router.post('/reset-password', strictAuthLimiter, validate('reset'), authController.resetPassword);
 
   // Token lifecycle (cookie based)
-  router.post('/refresh', authLimiter, authController.refresh);
+  router.post('/refresh', refreshLimiter, authController.refresh);
   router.post('/logout', authLimiter, authController.logout);
 
   // Session & profile

@@ -1,7 +1,7 @@
 const { config } = require('../config/env');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../utils/jwt');
 const { randomToken } = require('../utils/crypto');
-const { unauthorized } = require('../utils/error');
+const { unauthorized, conflict } = require('../utils/error');
 const refreshTokenModel = require('../models/refresh-token.model');
 const userModel = require('../models/user.model');
 
@@ -18,6 +18,7 @@ const cookieOptions = (maxAgeMs, path = '/') => ({
 const ACCESS_COOKIE = 'access_token';
 const REFRESH_COOKIE = 'refresh_token';
 const REFRESH_COOKIE_PATH = '/api/v1/auth';
+const ROTATION_RACE_GRACE_MS = 5_000;
 
 const setAuthCookies = (res, user) => {
   const accessToken = signAccessToken(user);
@@ -61,16 +62,34 @@ const readRefreshCookie = (req) => {
 
 const rotateSession = async (req, res) => {
   const payload = readRefreshCookie(req); // 401 on missing/forged/expired
-  const stored = await refreshTokenModel.findValidByToken(req.cookies[REFRESH_COOKIE]);
+  const rawToken = req.cookies[REFRESH_COOKIE];
+  const consumed = await refreshTokenModel.consumeValidByToken(rawToken);
 
-  if (!stored) {
+  if (!consumed) {
+    const existing = await refreshTokenModel.findByToken(rawToken);
+    const isRecentSameBrowserRotation = existing?.revokedAt
+      && Date.now() - new Date(existing.revokedAt).getTime() <= ROTATION_RACE_GRACE_MS
+      && existing.revokeReason === 'rotated'
+      && existing.userId === Number(payload.sub)
+      && existing.userAgent === (req.headers['user-agent'] || null)
+      && existing.ip === (req.ip || null);
+
+    // Two tabs can independently discover expiry at the same time. The first
+    // has already set fresh shared browser cookies; do not turn the loser into
+    // a theft event and revoke every device. The client treats this as a
+    // recoverable retry rather than a logout.
+    if (isRecentSameBrowserRotation) {
+      throw conflict('Refresh already completed in another tab. Retry the request.');
+    }
+
     // Token has been used or stolen before → revoke everything for that user.
-    await refreshTokenModel.revokeAllForUser(payload.sub);
+    // The conditional update above is the concurrency boundary: two rotations
+    // cannot both succeed with the same refresh token.
+    await refreshTokenModel.revokeAllForUser(payload.sub, 'security');
     clearAuthCookies(res);
     throw unauthorized('Refresh token is no longer valid');
   }
 
-  await refreshTokenModel.revokeById(stored.id);
   const fresh = await issueSession(req, res, await userModel.findById(payload.sub));
   // publicUser: never serialize a full instance (password_hash would leak)
   return userModel.publicUser(fresh);
@@ -88,7 +107,7 @@ const endSession = async (req, res) => {
   if (token) {
     try {
       const payload = verifyRefreshToken(token);
-      await refreshTokenModel.revokeAllForUser(payload.sub);
+      await refreshTokenModel.revokeAllForUser(payload.sub, 'logout');
     } catch {
       // Tampered/expired refresh token — just clear cookies below.
     }

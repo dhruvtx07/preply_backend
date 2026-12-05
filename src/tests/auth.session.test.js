@@ -1,6 +1,8 @@
 const { resetDatabase } = require('./helpers/db');
-const { post, get, extractCookie, assertSuccess, assertError } = require('./helpers/api');
+const { post, postWithHeaders, get, extractCookie, assertSuccess, assertError } = require('./helpers/api');
 const { createVerifiedUser, login } = require('./helpers/fixtures');
+const refreshTokenModel = require('../models/refresh-token.model');
+const { RefreshToken } = require('../models');
 
 beforeEach(resetDatabase);
 
@@ -44,17 +46,40 @@ describe('POST /api/v1/auth/refresh (rotation + reuse detection)', () => {
     expect(body.data.user).not.toHaveProperty('passwordHash');
   });
 
-  it('security: replaying an already-rotated refresh token → 401 AND revokes every session', async () => {
+  it('concurrency: only one caller can consume the same refresh token', async () => {
+    const user = await createVerifiedUser();
+    const { refreshCookie } = await login(user);
+    const rawToken = refreshCookie.replace(/^refresh_token=/, '');
+
+    const results = await Promise.all([
+      refreshTokenModel.consumeValidByToken(rawToken),
+      refreshTokenModel.consumeValidByToken(rawToken),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('same-browser duplicate rotation is recoverable, but a mismatched replay revokes every session', async () => {
     const user = await createVerifiedUser();
     const login1 = await login(user);
     const login2 = await login(user);
     assertSuccess(await refresh(login1.refreshCookie)); // login1's token is now burned
 
-    const replay = await refresh(login1.refreshCookie); // reuse attempt
+    // An immediate duplicate from the same browser can be a second tab that
+    // raced the winner; it must not destroy all existing sessions.
+    assertError(await refresh(login1.refreshCookie), 409, 'CONFLICT');
+    assertSuccess(await refresh(login2.refreshCookie));
+
+    const login3 = await login(user);
+    assertSuccess(await refresh(login3.refreshCookie));
+    const replay = await postWithHeaders('/auth/refresh', {}, {
+      Cookie: login3.refreshCookie,
+      'User-Agent': 'suspicious-different-client',
+    });
     assertError(replay, 401, 'UNAUTHORIZED');
 
-    // reuse detection revokes ALL of the user's tokens — even the untouched login2 one
-    assertError(await refresh(login2.refreshCookie), 401);
+    // A mismatched replay remains a security event and revokes other sessions.
+    expect(await RefreshToken.count({ where: { userId: user.publicUser.id, revokedAt: null } })).toBe(0);
   });
 
   it('security: tampered refresh token → 401', async () => {
