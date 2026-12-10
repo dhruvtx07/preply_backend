@@ -37,6 +37,7 @@ const buildHandler = (windowMs, message) => (req, res, next, options) => {
     status: options.statusCode,
     code: 'TOO_MANY_REQUESTS',
     message: `${message} Try again in ${formatDuration(retryAfterMs)}.`,
+    details: { retryAfterSeconds },
   });
 };
 

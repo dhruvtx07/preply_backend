@@ -4,6 +4,7 @@ const tokenService = require('./token.service');
 const mailService = require('./mail.service');
 const subscriptionService = require('./subscription.service');
 const throttleService = require('./throttle.service');
+const { config } = require('../config/env');
 const { sequelize } = require('../config/database');
 const { hashPassword, comparePassword, randomToken } = require('../utils/crypto');
 const { badRequest, conflict, unauthorized, forbidden } = require('../utils/error');
@@ -92,13 +93,21 @@ const completeEmailVerification = async (rawToken, req, res) => {
   return { user, active };
 };
 
+const defaultAuthCooldownSeconds = () => (
+  !config.isTest && config.authThrottle?.enabled ? config.authThrottle.baseDelaySeconds : 0
+);
+
 const resendVerification = async (email) => {
   const user = await userModel.findByEmail(email);
   // Generic response on purpose: never reveal whether the email exists.
   // Only the email-verified flag gates resending: 'pending' accounts (and any
   // legacy unverified ones) are allowed to (re)request the link.
-  if (user && !user.emailVerified) await issueVerifyToken(user);
-  return true;
+  if (user && !user.emailVerified) {
+    const result = await throttleService.enforceAuthThrottle({ userId: user.id, feature: 'verify_email' });
+    await issueVerifyToken(user);
+    return { retryAfterSeconds: result?.cooldownSeconds ?? 0 };
+  }
+  return { retryAfterSeconds: defaultAuthCooldownSeconds() };
 };
 
 const loginUser = async ({ email, password }) => {
@@ -123,10 +132,11 @@ const requestPasswordReset = async (email) => {
   // status==='active' excludes both 'pending' and 'disabled' accounts — reset
   // assumes a verified account; unverified users must verify their email first.
   if (user && user.status === 'active') {
-    await throttleService.enforceAuthThrottle({ userId: user.id, feature: 'forgot_password' });
+    const result = await throttleService.enforceAuthThrottle({ userId: user.id, feature: 'forgot_password' });
     await issueResetToken(user);
+    return { retryAfterSeconds: result?.cooldownSeconds ?? 0 };
   }
-  return true;
+  return { retryAfterSeconds: defaultAuthCooldownSeconds() };
 };
 
 const resetPassword = async ({ token, password }) => {

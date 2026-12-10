@@ -371,9 +371,11 @@ const assertAvailable = async ({ userId, feature, now = new Date() }) => {
 const enforceAuthThrottle = async ({ userId, feature, now = new Date() }) => {
   const { config } = require('../config/env');
   const throttleConfig = config.authThrottle;
-  if (config.isTest || !throttleConfig?.enabled || !userId) return;
+  if (config.isTest || !throttleConfig?.enabled || !userId) {
+    return { enabled: false, cooldownSeconds: 0, nextAllowedAt: null };
+  }
 
-  await sequelize.transaction(async (transaction) => {
+  return sequelize.transaction(async (transaction) => {
     const state = await ensureState({ userId, feature, transaction });
     const decision = evaluateCooldown({ state, config: throttleConfig, now });
 
@@ -412,6 +414,12 @@ const enforceAuthThrottle = async ({ userId, feature, now = new Date() }) => {
         transaction,
       },
     );
+
+    return {
+      enabled: true,
+      cooldownSeconds,
+      nextAllowedAt: nextAllowedAt ? nextAllowedAt.toISOString() : null,
+    };
   });
 };
 

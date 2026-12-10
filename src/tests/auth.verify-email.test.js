@@ -87,3 +87,29 @@ describe('POST /api/v1/auth/verify-email', () => {
     assertError(res, 400, 'BAD_REQUEST');
   });
 });
+
+describe('POST /api/v1/auth/resend-verification', () => {
+  it('happy path: issues a fresh verification token for an unverified user', async () => {
+    const email = 'resend.me@example.com';
+    await post('/auth/register', { name: NAME, email, password: PASSWORD });
+    const firstToken = extractTokenFromMail('Verify');
+
+    const mailService = require('../services/mail.service');
+    mailService.sentMails.length = 0;
+
+    const res = await post('/auth/resend-verification', { email });
+    assertSuccess(res, 200);
+    const secondToken = extractTokenFromMail('Verify');
+    expect(secondToken).toBeTruthy();
+    expect(secondToken).not.toBe(firstToken);
+
+    assertError(await post('/auth/verify-email', { token: firstToken }), 400, 'BAD_REQUEST');
+    assertSuccess(await post('/auth/verify-email', { token: secondToken }), 200);
+  });
+
+  it('negative: unknown email still returns generic 200 (no user enumeration)', async () => {
+    const res = await post('/auth/resend-verification', { email: 'ghost.verify@example.com' });
+    const body = assertSuccess(res, 200);
+    expect(body.message).toMatch(/if that email needs verification/i);
+  });
+});

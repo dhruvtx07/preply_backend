@@ -21,8 +21,8 @@ const verifyEmail = asyncHandler(async (req, res) => {
 });
 
 const resendVerification = asyncHandler(async (req, res) => {
-  await authService.resendVerification(req.body.email);
-  return ok(req, res, { message: 'If that email needs verification, a new link has been sent.' });
+  const data = await authService.resendVerification(req.body.email);
+  return ok(req, res, { message: 'If that email needs verification, a new link has been sent.', data });
 });
 
 const login = asyncHandler(async (req, res) => {
@@ -71,8 +71,8 @@ const clearAiKey = asyncHandler(async (req, res) => {
 });
 
 const forgotPassword = asyncHandler(async (req, res) => {
-  await authService.requestPasswordReset(req.body.email);
-  return ok(req, res, { message: 'If an account exists for that email, a reset link has been sent.' });
+  const data = await authService.requestPasswordReset(req.body.email);
+  return ok(req, res, { message: 'If an account exists for that email, a reset link has been sent.', data });
 });
 
 const resetPassword = asyncHandler(async (req, res) => {
